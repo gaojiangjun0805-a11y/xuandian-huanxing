@@ -28,6 +28,8 @@
   let started;
   let finished;
   let preview;
+  let connectionProgress;
+  let connecting;
   let demo;
   let animation = 0;
   let drag = null;
@@ -97,7 +99,7 @@
   function draw() {
     const scope = wholeView ? null : selectedLayer;
     for (const scene of scenes) scene.draw({
-      puzzle, camera, scope, placements, discs, activeLayer: selectedLayer, preview, arrivals,
+      puzzle, camera, scope, placements, discs, activeLayer: selectedLayer, preview, arrivals, connectionProgress,
     });
   }
 
@@ -127,7 +129,7 @@
   }
 
   function isLocked() {
-    return demo !== null || preview?.status === 'correct';
+    return connecting || demo !== null || preview?.status === 'correct';
   }
 
   function updateTray() {
@@ -168,6 +170,7 @@
     ui.pickLayer.disabled = locked;
     for (const control of [ui.angle, ui.turnLeft, ui.turnRight, ui.returnDisk]) control.disabled = !canTurn;
     ui.submitButton.disabled = locked;
+    ui.demoPlay.disabled = connecting;
   }
 
   function setFeedback(message = '', tone = '') {
@@ -186,6 +189,8 @@
     placements = puzzle.layers.map(() => null);
     arrivals = puzzle.layers.map(() => 1);
     preview = null;
+    connecting = false;
+    connectionProgress = 1;
     selectedLayer = 0;
     camera = { ...DEFAULT_CAMERA };
     wholeView = true;
@@ -248,6 +253,54 @@
     markEdited();
   }
 
+  function connectionDuration() {
+    return 3100 + Math.max(0, puzzle.edges.length - 24) * 30;
+  }
+
+  function finishConnection() {
+    connecting = false;
+    connectionProgress = 1;
+    const correct = preview.status === 'correct';
+    ui.roundState.textContent = correct ? '挑战完成' : '挑战中';
+    ui.assemblyMode.textContent = correct ? '完全重合' : '试拼线框';
+    setFeedback(correct ? '五层所有点与目标顶点完全重合。'
+      : '连线后与目标有偏差，可换盘或继续旋转。', correct ? 'success' : 'error');
+    sync();
+  }
+
+  function animateConnection() {
+    if (preview.status === 'correct') {
+      finished = performance.now();
+      updateTime();
+    }
+    if (reducedMotion.matches) {
+      showWhole();
+      finishConnection();
+      return;
+    }
+    connecting = true;
+    connectionProgress = 0;
+    ui.roundState.textContent = '核验中';
+    ui.assemblyMode.textContent = '逐段连线';
+    setFeedback('线条从顶点向外延伸，连完后核对结果。');
+    showWhole();
+    sync();
+
+    const start = performance.now();
+    const duration = connectionDuration();
+    function frame(timestamp) {
+      connectionProgress = clamp((timestamp - start) / duration);
+      if (connectionProgress === 1) {
+        animation = 0;
+        finishConnection();
+      } else {
+        draw();
+        animation = requestAnimationFrame(frame);
+      }
+    }
+    animation = requestAnimationFrame(frame);
+  }
+
   function submit() {
     if (isLocked()) return;
     preview = geo.evaluate(puzzle, discs, placements);
@@ -258,18 +311,8 @@
     } else if (preview.status === 'count') {
       ui.assemblyMode.textContent = '待换盘';
       setFeedback('有圆盘的点数与对应层的顶点数不同，请换盘。', 'error');
-    } else if (preview.status === 'mismatch') {
-      ui.assemblyMode.textContent = '试拼线框';
-      setFeedback('连线后与目标有偏差，可换盘或继续旋转。', 'error');
-      showWhole();
     } else {
-      finished = performance.now();
-      ui.roundState.textContent = '挑战完成';
-      ui.assemblyMode.textContent = '完全重合';
-      setFeedback('五层所有点与目标顶点完全重合。', 'success');
-      updateTime();
-      showWhole();
-      sync();
+      animateConnection();
     }
   }
 
@@ -283,7 +326,7 @@
       { type: 'observe', duration: 1000 },
       ...puzzle.solution.map((solution, layer) => makeStep(solution, layer, 'pick')),
       ...puzzle.solution.map((solution, layer) => makeStep(solution, layer, 'rotate')),
-      { type: 'connect', duration: 1750 },
+      { type: 'connect', duration: (reducedMotion.matches ? 0 : connectionDuration()) + 800 },
     ];
     let duration = 0;
     for (const step of steps) {
@@ -322,11 +365,11 @@
       if (step.layer === 0) setView('top');
       if (step.layer === 1) showWhole();
     } else {
-      ui.demoStep.textContent = '连线核验';
-      ui.demoNarration.textContent = '依照目标的边连接全部点，两侧多面体完全重合。';
-      ui.assemblyMode.textContent = '完全重合';
+      ui.demoStep.textContent = '逐段连线';
+      ui.demoNarration.textContent = '每次几条边，从一个顶点逐渐伸向另一个顶点。';
+      ui.assemblyMode.textContent = '逐段连线';
+      connectionProgress = reducedMotion.matches ? 1 : 0;
       preview = geo.evaluate(puzzle, discs, placements);
-      setFeedback('五片圆盘取盘、旋转和连线演示完成。', 'success');
       showWhole();
     }
   }
@@ -349,6 +392,9 @@
       };
     }
     if (stageChanged) revealDemoStep(step);
+    if (step.type === 'connect') {
+      connectionProgress = reducedMotion.matches ? 1 : clamp((demo.elapsed - step.start) / connectionDuration());
+    }
     const pickedCount = placements.filter(Boolean).length;
     if (stageChanged || pickedCount !== demo.pickedCount) {
       demo.pickedCount = pickedCount;
@@ -364,6 +410,9 @@
       demo.state = 'complete';
       ui.demoPlay.textContent = '重播演示';
       ui.roundState.textContent = '演示完成';
+      ui.assemblyMode.textContent = '完全重合';
+      ui.demoNarration.textContent = '全部边已连通，两侧多面体完全重合。';
+      setFeedback('五片圆盘取盘、旋转和连线演示完成。', 'success');
     } else {
       animation = requestAnimationFrame(demoFrame);
     }

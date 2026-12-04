@@ -5,7 +5,7 @@ class RotationScene {
     this.kind = kind;
   }
 
-  draw({ puzzle, camera, scope, placements, discs, activeLayer, preview, arrivals }) {
+  draw({ puzzle, camera, scope, placements, discs, activeLayer, preview, arrivals, connectionProgress = 1 }) {
     const { canvas, ctx } = this;
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
@@ -137,12 +137,15 @@ class RotationScene {
       const positions = (target ? puzzle.vertices : preview.vertices).map(project);
       const vertexLayers = puzzle.layers.flatMap((layer, index) => Array(layer.target.length).fill(index));
       const selected = (index) => scope === null || vertexLayers[index] === scope;
-      const correctColor = target || preview.status === 'correct';
-      const bright = correctColor ? '#9cf9e9' : '#ffbd8e';
-      const dim = correctColor ? '#76c6bd70' : '#d7a279ac';
+      const progress = target ? 1 : connectionProgress;
+      const strokeEnd = 0.84;
+      const canFill = target || preview.status === 'correct';
+      const cool = canFill || progress < 1;
+      const bright = cool ? '#9cf9e9' : '#ffbd8e';
+      const dim = cool ? '#76c6bd70' : '#d7a279ac';
       const frontEdges = new Set();
       const frontVertices = new Set();
-      if (scope === null && correctColor) {
+      if (scope === null && canFill) {
         const faces = puzzle.faces.map(indices => {
           const outline = indices.map(index => positions[index]);
           const signedArea = outline.reduce((total, point, index) => {
@@ -152,34 +155,60 @@ class RotationScene {
           const depth = outline.reduce((total, point) => total + point.depth, 0) / outline.length;
           return { indices, outline, signedArea, depth };
         }).filter(face => face.signedArea < -0.1).sort((a, b) => a.depth - b.depth);
+        const faceOpacity = Math.max(0, (progress - strokeEnd) / (1 - strokeEnd));
+        ctx.globalAlpha = faceOpacity;
         for (const { indices, outline, depth } of faces) {
-          ctx.beginPath();
-          ctx.moveTo(outline[0].x, outline[0].y);
-          for (const point of outline.slice(1)) ctx.lineTo(point.x, point.y);
-          ctx.closePath();
-          ctx.fillStyle = depth > 0.3 ? '#3eafa43e' : '#45869634';
-          ctx.fill();
+          if (faceOpacity > 0) {
+            ctx.beginPath();
+            ctx.moveTo(outline[0].x, outline[0].y);
+            for (const point of outline.slice(1)) ctx.lineTo(point.x, point.y);
+            ctx.closePath();
+            ctx.fillStyle = depth > 0.3 ? '#3eafa43e' : '#45869634';
+            ctx.fill();
+          }
           for (const [index, a] of indices.entries()) {
             const b = indices[(index + 1) % indices.length];
             frontVertices.add(a);
             frontEdges.add([Math.min(a, b), Math.max(a, b)].join(','));
           }
         }
+        ctx.globalAlpha = 1;
       }
-      const edges = puzzle.edges.map(([a, b]) => ({ a, b, depth: (positions[a].depth + positions[b].depth) / 2 }));
+      const edges = puzzle.edges.map(([a, b]) => ({ a, b, depth: (positions[a].depth + positions[b].depth) / 2, amount: 1 }));
+      if (progress < strokeEnd) {
+        // Start with the upper vertices. Each batch remains drawn while the next grows.
+        const batchSize = 3;
+        const leadIn = 0.045;
+        const growTime = 0.2;
+        const batches = Math.ceil(edges.length / batchSize);
+        const spacing = (strokeEnd - leadIn - growTime) / Math.max(1, batches - 1);
+        const level = ({ a, b }) => vertexLayers[a] + vertexLayers[b];
+        edges.sort((first, second) => level(first) - level(second) || first.a - second.a || first.b - second.b);
+        for (const [index, edge] of edges.entries()) {
+          const start = leadIn + Math.floor(index / batchSize) * spacing;
+          const fraction = Math.min(1, Math.max(0, (progress - start) / growTime));
+          edge.amount = fraction * fraction * (3 - 2 * fraction);
+        }
+      }
       edges.sort((a, b) => a.depth - b.depth);
-      for (const { a, b, depth } of edges) {
-        if (!selected(a) || !selected(b)) continue;
+      for (const { a, b, depth, amount } of edges) {
+        if (amount === 0 || !selected(a) || !selected(b)) continue;
         const rear = !top && (frontEdges.size ? !frontEdges.has(`${a},${b}`) : depth < 0);
         if (rear) ctx.setLineDash([3, 3]);
-        line(positions[a], positions[b], rear ? dim : bright, rear ? 0.8 : 1.75);
+        const start = positions[a];
+        const finish = positions[b];
+        const end = amount === 1 ? finish : {
+          x: start.x + (finish.x - start.x) * amount,
+          y: start.y + (finish.y - start.y) * amount,
+        };
+        line(start, end, rear ? dim : bright, rear ? 0.8 : 1.75);
         ctx.setLineDash([]);
       }
       for (const [index, point] of positions.entries()) {
         if (!selected(index)) continue;
         const rear = frontVertices.size > 0 && !frontVertices.has(index);
         dot(point, rear ? 2.6 : narrow ? 3 : 3.8, rear ? dim : bright,
-          rear ? null : correctColor ? '#d7fff8' : '#ffe3c8');
+          rear ? null : cool ? '#d7fff8' : '#ffe3c8');
       }
     } else if (!target) {
       loosePoints.sort((a, b) => a.point.depth - b.point.depth);
