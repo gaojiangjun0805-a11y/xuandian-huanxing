@@ -5,7 +5,7 @@ class RotationScene {
     this.kind = kind;
   }
 
-  draw({ puzzle, camera, scope, placements, discs, activeLayer, preview, arrivals, connectionProgress = 1 }) {
+  draw({ puzzle, camera, scope, placements, discs, activeLayer, preview, connectionProgress = 1 }) {
     const { canvas, ctx } = this;
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
@@ -44,6 +44,10 @@ class RotationScene {
         depth: depth * cosEl + (y - focusY) * sinEl,
       };
     };
+    this.diskFrames = puzzle.layers.map(({ y }) => ({
+      center: project([0, y, 0]), diameter: 2.08 * scale,
+      tilt: Math.max(0.025, sinEl), azimuth: camera.az,
+    }));
     const at = (radius, tick, y) => {
       const theta = tick * RotationGeometry.step;
       return project([radius * Math.sin(theta), y, -radius * Math.cos(theta)]);
@@ -96,19 +100,16 @@ class RotationScene {
       const active = index === activeLayer;
       const placement = placements[index];
       if (!target && placement) {
-        ctx.save();
-        ctx.globalAlpha = arrivals[index];
         const glass = ctx.createLinearGradient(center.x - scale, center.y, center.x + scale, center.y + scale * 0.15);
         glass.addColorStop(0, '#47768b20');
         glass.addColorStop(0.5, '#80b8d332');
         glass.addColorStop(1, '#41728b27');
         ellipse(center, 1.04, active ? '#8ceddfbc' : '#86bfdda0', glass, active ? 1.7 : 1.25);
         ellipse({ x: center.x, y: center.y + 2.5 }, 1.04, '#73afcf42', null, 0.85);
-        ctx.restore();
         for (const point of discs[placement.discId - 1].points) {
           loosePoints.push({
             point: at(point.radius, point.tick + placement.shift, y),
-            active, opacity: arrivals[index],
+            active,
           });
         }
       } else if (!target || scope !== null) {
@@ -212,11 +213,9 @@ class RotationScene {
       }
     } else if (!target) {
       loosePoints.sort((a, b) => a.point.depth - b.point.depth);
-      for (const { point, active, opacity } of loosePoints) {
-        ctx.globalAlpha = opacity;
+      for (const { point, active } of loosePoints) {
         dot(point, narrow ? 3 : 3.8, active ? '#94f1e7' : '#aed3fb', '#152a3d');
       }
-      ctx.globalAlpha = 1;
     }
   }
 }

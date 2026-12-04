@@ -5,13 +5,18 @@
     'questions', 'views', 'roundState', 'roundCode', 'roundDetails', 'shapeName', 'shapeDetails', 'assemblyMode',
     'timer', 'nextButton', 'scopeButton', 'tray', 'filledCount', 'angle', 'turnLeft', 'turnRight',
     'returnDisk', 'feedback', 'submitButton', 'demoPlay', 'resetButton', 'discGrid', 'pickLayer',
-    'demoToolbar', 'demoStep', 'demoNarration', 'demoProgress', 'rulesButton', 'rules', 'closeRules',
+    'demoToolbar', 'demoStep', 'demoNarration', 'demoProgress', 'compactRack', 'flyingDisc',
+    'rulesButton', 'rules', 'closeRules',
   ].map(id => [id, document.getElementById(id)]));
   const canvases = [document.getElementById('target'), document.getElementById('assembly')];
   const scenes = [new RotationScene(canvases[0], 'target'), new RotationScene(canvases[1], 'assembly')];
   const DEFAULT_CAMERA = { mode: 'orbit', az: -0.38, el: 0.33 };
   const TOP_CAMERA = { mode: 'top', az: 0, el: Math.PI / 2 };
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const compactView = window.matchMedia('(max-width: 820px)');
+  const pickLead = 180;
+  const pickTravel = 980;
+  const pickDuration = pickLead + pickTravel + 230;
   const layerName = (layer) => `第 ${layer + 1} 层`;
   const discName = (number) => String(number).padStart(2, '0');
   const degrees = (shift) => `${Math.round(shift * 15)}°`;
@@ -21,7 +26,6 @@
   let question = 0;
   let puzzle;
   let placements;
-  let arrivals;
   let selectedLayer;
   let wholeView;
   let camera;
@@ -31,6 +35,7 @@
   let connectionProgress;
   let connecting;
   let demo;
+  let transfer = null;
   let animation = 0;
   let drag = null;
 
@@ -83,6 +88,12 @@
     ui.discGrid.append(card);
     return card;
   });
+  const miniatureDiscs = cards.map(card => {
+    const face = card.firstElementChild.cloneNode(true);
+    face.classList.add('mini-disc');
+    ui.compactRack.lastElementChild.append(face);
+    return face;
+  });
 
   function updatePressed(container, key, active) {
     for (const control of container.querySelectorAll('button')) {
@@ -99,8 +110,67 @@
   function draw() {
     const scope = wholeView ? null : selectedLayer;
     for (const scene of scenes) scene.draw({
-      puzzle, camera, scope, placements, discs, activeLayer: selectedLayer, preview, arrivals, connectionProgress,
+      puzzle, camera, scope, placements, discs, activeLayer: selectedLayer, preview, connectionProgress,
     });
+    drawTransfer();
+  }
+
+  function stageDiskFrame(layer, shift) {
+    const { center, diameter, tilt, azimuth } = scenes[1].diskFrames[layer];
+    const bounds = canvases[1].getBoundingClientRect();
+    return { x: bounds.left + center.x, y: bounds.top + center.y, diameter, tilt, turn: azimuth + shift * geo.step };
+  }
+
+  function rackDiskFrame(id) {
+    const source = compactView.matches ? miniatureDiscs[id - 1] : cards[id - 1].firstElementChild;
+    const bounds = source.getBoundingClientRect();
+    return { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2,
+      diameter: bounds.width, tilt: 1, turn: 0 };
+  }
+
+  function drawTransfer() {
+    if (!transfer) {
+      ui.flyingDisc.hidden = true;
+      return;
+    }
+    const { discId, shift, from, to, progress } = transfer;
+    const start = from === null ? rackDiskFrame(discId) : stageDiskFrame(from, shift);
+    const end = stageDiskFrame(to, shift);
+    const t = ease(progress);
+    const lerp = (a, b, fraction = t) => a + (b - a) * fraction;
+    const arc = Math.min(84, 34 + Math.abs(end.x - start.x) * 0.11);
+    const x = lerp(start.x, end.x);
+    const y = lerp(start.y, end.y) - arc * 4 * t * (1 - t);
+    const diameter = lerp(start.diameter, end.diameter);
+    const tilt = lerp(start.tilt, end.tilt, ease(clamp((t - 0.12) / 0.88)));
+    let turn = end.turn - start.turn;
+    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    if (Number(ui.flyingDisc.dataset.disc) !== discId) {
+      const points = cards[discId - 1].firstElementChild.children;
+      ui.flyingDisc.replaceChildren(...Array.from(points, point => point.cloneNode(true)));
+    }
+    ui.flyingDisc.dataset.disc = discId;
+    ui.flyingDisc.dataset.layer = to;
+    ui.flyingDisc.style.width = `${diameter}px`;
+    ui.flyingDisc.style.transform = `translate3d(${x - diameter / 2}px, ${y - diameter / 2}px, 0) scaleY(${tilt}) rotate(${start.turn + turn * t}rad)`;
+    ui.flyingDisc.hidden = false;
+  }
+
+  function focusPickup(discId, from) {
+    ui.compactRack.hidden = from !== null;
+    if (compactView.matches) {
+      const top = (from === null ? ui.compactRack : canvases[1]).getBoundingClientRect().top;
+      const bottom = canvases[1].getBoundingClientRect().bottom;
+      if (top < 32 || bottom > window.innerHeight - 20) {
+        window.scrollTo({ top: window.scrollY + top - 72, behavior: 'auto' });
+      }
+    } else if (from === null) {
+      const card = cards[discId - 1];
+      if (card.offsetTop < ui.discGrid.scrollTop ||
+          card.offsetTop + card.offsetHeight > ui.discGrid.scrollTop + ui.discGrid.clientHeight) {
+        ui.discGrid.scrollTop = card.offsetTop - ui.discGrid.clientHeight / 2 + card.offsetHeight / 2;
+      }
+    }
   }
 
   function updateObservation() {
@@ -129,7 +199,7 @@
   }
 
   function isLocked() {
-    return connecting || demo !== null || preview?.status === 'correct';
+    return connecting || transfer !== null || demo !== null || preview?.status === 'correct';
   }
 
   function updateTray() {
@@ -137,6 +207,7 @@
     for (const [index, slot] of Array.from(ui.tray.children).entries()) {
       const placement = placements[index];
       slot.dataset.filled = String(Boolean(placement));
+      slot.dataset.receiving = String(transfer?.to === index);
       slot.lastElementChild.textContent = placement
         ? `${discName(placement.discId)} / ${degrees(placement.shift)}` : '空位';
       slot.setAttribute('aria-label', placement
@@ -154,8 +225,14 @@
     for (const [index, card] of cards.entries()) {
       const id = index + 1;
       const layer = used.get(id);
+      const moving = transfer?.discId === id;
+      const away = layer !== undefined || moving;
+      const active = moving || (demo?.step?.type === 'pick' && demo.step.discId === id);
       card.dataset.used = String(layer !== undefined);
-      card.dataset.demo = String(demo?.step?.type === 'pick' && demo.step.discId === id);
+      card.dataset.demo = String(active);
+      card.dataset.away = String(away);
+      miniatureDiscs[index].dataset.away = String(away);
+      miniatureDiscs[index].dataset.active = String(active);
       card.setAttribute('aria-pressed', String(currentId === id));
       card.setAttribute('aria-disabled', String(isLocked()));
       card.setAttribute('aria-label', `圆盘 ${discName(id)}${layer === undefined ? '' : `，已放入${layerName(layer)}`}`);
@@ -165,12 +242,13 @@
 
   function updateControls() {
     const locked = isLocked();
-    const canTurn = !locked && Boolean(placements[selectedLayer]);
+    const canTurn = !locked && placements.every(Boolean);
     ui.pickLayer.value = String(selectedLayer);
     ui.pickLayer.disabled = locked;
-    for (const control of [ui.angle, ui.turnLeft, ui.turnRight, ui.returnDisk]) control.disabled = !canTurn;
+    for (const control of [ui.angle, ui.turnLeft, ui.turnRight]) control.disabled = !canTurn;
+    ui.returnDisk.disabled = locked || !placements[selectedLayer];
     ui.submitButton.disabled = locked;
-    ui.demoPlay.disabled = connecting;
+    ui.demoPlay.disabled = connecting || (transfer !== null && demo === null);
   }
 
   function setFeedback(message = '', tone = '') {
@@ -187,7 +265,8 @@
 
   function clearAssembly() {
     placements = puzzle.layers.map(() => null);
-    arrivals = puzzle.layers.map(() => 1);
+    transfer = null;
+    ui.compactRack.hidden = true;
     preview = null;
     connecting = false;
     connectionProgress = 1;
@@ -224,6 +303,7 @@
   }
 
   function selectLayer(index) {
+    if (transfer) return;
     selectedLayer = index;
     sync();
   }
@@ -231,24 +311,48 @@
   function markEdited() {
     preview = null;
     ui.assemblyMode.textContent = placements.some(Boolean) ? '拼装中' : '待取盘';
-    setFeedback();
+    setFeedback(placements.every(Boolean) ? '五片已入位，可以旋转圆盘。' : '五片圆盘放齐后可旋转。');
     sync();
   }
 
   function placeDisk(discId) {
     if (isLocked()) return;
-    const existingLayer = placements.findIndex(placement => placement?.discId === discId);
-    if (existingLayer === selectedLayer) return;
-    if (existingLayer === -1) {
-      placements[selectedLayer] = { discId, shift: 0 };
-    } else {
-      [placements[selectedLayer], placements[existingLayer]] = [placements[existingLayer], placements[selectedLayer]];
+    const source = placements.findIndex(placement => placement?.discId === discId);
+    const to = selectedLayer;
+    if (source === to) return;
+    const from = source === -1 ? null : source;
+    const displaced = placements[to];
+    const picked = from === null ? { discId, shift: 0 } : placements[from];
+    preview = null;
+    if (from !== null) {
+      placements[from] = null;
+      showWhole();
     }
-    markEdited();
+    focusPickup(discId, from);
+    transfer = { ...picked, from, to, progress: 0 };
+    ui.assemblyMode.textContent = '正在移盘';
+    setFeedback(`${discName(discId)} 号盘正在移向${layerName(to)}。`);
+    sync();
+    const start = performance.now();
+    function frame(timestamp) {
+      transfer.progress = clamp((timestamp - start) / pickTravel);
+      if (transfer.progress === 1) {
+        if (from !== null) placements[from] = displaced;
+        placements[to] = picked;
+        transfer = null;
+        ui.compactRack.hidden = true;
+        animation = 0;
+        markEdited();
+      } else {
+        drawTransfer();
+        animation = requestAnimationFrame(frame);
+      }
+    }
+    animation = requestAnimationFrame(frame);
   }
 
   function turn(shift) {
-    if (isLocked() || !placements[selectedLayer]) return;
+    if (isLocked() || !placements.every(Boolean)) return;
     placements[selectedLayer].shift = geo.wrap(shift);
     markEdited();
   }
@@ -315,7 +419,7 @@
     clearAssembly();
     if (finished === null) finished = performance.now();
     const makeStep = ({ discId, shift }, layer, type) => ({
-      type, discId, shift, layer, duration: type === 'pick' ? 890 : 1260,
+      type, discId, shift, layer, duration: type === 'pick' ? pickDuration : 1260,
     });
     const steps = [
       { type: 'observe', duration: 1000 },
@@ -348,12 +452,10 @@
       ui.demoStep.textContent = `取盘 ${step.layer + 1} / 5`;
       ui.demoNarration.textContent = `从候选架取出 ${discName(step.discId)} 号盘，装入${layerName(step.layer)}。`;
       ui.assemblyMode.textContent = '正在取盘';
-      const card = cards[step.discId - 1];
-      if (window.matchMedia('(min-width: 821px)').matches && ui.discGrid.scrollHeight > ui.discGrid.clientHeight) {
-        ui.discGrid.scrollTo({ top: card.offsetTop - ui.discGrid.clientHeight / 2 + card.offsetHeight / 2,
-          behavior: reducedMotion.matches ? 'instant' : 'smooth' });
-      }
+      showWhole();
+      focusPickup(step.discId, null);
     } else if (step.type === 'rotate') {
+      ui.compactRack.hidden = true;
       ui.demoStep.textContent = `旋转 ${step.layer + 1} / 5`;
       ui.demoNarration.textContent = `将${layerName(step.layer)}的 ${discName(step.discId)} 号盘顺时针旋转 ${degrees(step.shift)}。`;
       ui.assemblyMode.textContent = '逐层旋转';
@@ -374,13 +476,15 @@
     const step = demo.steps.find(phase => demo.elapsed < phase.end) ?? demo.steps.at(-1);
     const stageChanged = step !== demo.step;
     demo.step = step;
+    const previousTransferId = transfer?.discId;
+    const pickProgress = (demo.elapsed - step.start - pickLead) / pickTravel;
+    transfer = step.type === 'pick' && pickProgress >= 0 && pickProgress < 1
+      ? { discId: step.discId, shift: 0, from: null, to: step.layer, progress: pickProgress } : null;
     for (const [layer, solution] of puzzle.solution.entries()) {
       const pick = demo.steps[layer + 1];
       const rotate = demo.steps[layer + 1 + puzzle.solution.length];
-      if (demo.elapsed < pick.start + 290) continue;
-      const arrival = clamp((demo.elapsed - pick.start - 290) / 380);
+      if (demo.elapsed < pick.start + pickLead + pickTravel) continue;
       const rotation = clamp((demo.elapsed - rotate.start) / (rotate.duration - 270));
-      arrivals[layer] = reducedMotion.matches ? 1 : ease(arrival);
       placements[layer] = {
         discId: solution.discId,
         shift: solution.shift * (reducedMotion.matches ? Number(rotation > 0) : ease(rotation)),
@@ -391,7 +495,7 @@
       connectionProgress = clamp((demo.elapsed - step.start) / connectionDuration());
     }
     const pickedCount = placements.filter(Boolean).length;
-    if (stageChanged || pickedCount !== demo.pickedCount) {
+    if (stageChanged || pickedCount !== demo.pickedCount || previousTransferId !== transfer?.discId) {
       demo.pickedCount = pickedCount;
       updateLibrary();
       updateControls();
@@ -512,6 +616,7 @@
 
   startRound();
   setInterval(updateTime, 250);
+  window.addEventListener('scroll', drawTransfer, { capture: true, passive: true });
   const observer = new ResizeObserver(draw);
   canvases.forEach(canvas => observer.observe(canvas));
 })();
