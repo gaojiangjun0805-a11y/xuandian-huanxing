@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101820">
+  <title>旋点幻形 · 五片拼形</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="geometry.js"></script>
+  <script defer src="scene.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="masthead">
+      <div class="identity">
+        <div class="identity-mark" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div>
+          <div class="series">最强大脑 S14 <span></span> 空间推理</div>
+          <h1>旋点幻形</h1>
+        </div>
+      </div>
+      <div class="mast-actions">
+        <div id="questions" class="segments question-options" role="group" aria-label="选择异形体"></div>
+        <button class="quiet" id="rulesButton" type="button">玩法说明</button>
+      </div>
+    </header>
+
+    <section class="round-bar" aria-label="题目信息">
+      <div class="round-info">
+        <span class="state"><i></i><b id="roundState">挑战中</b></span>
+        <span class="bar-inset" id="roundCode"></span>
+        <span class="bar-inset details" id="roundDetails"></span>
+      </div>
+      <div class="round-actions">
+        <div class="timer"><span>用时</span><b id="timer">00:00</b></div>
+        <button class="quiet next-button" type="button" id="nextButton">下一题 <span aria-hidden="true">↗</span></button>
+      </div>
+    </section>
+
+    <main class="layout">
+      <section class="workbench" id="workbench" aria-labelledby="workbenchTitle">
+        <header class="bench-head">
+          <div>
+            <h2 id="workbenchTitle">观察与拼装</h2>
+            <p>拖动画面 · 两侧视角同步</p>
+          </div>
+          <div class="segments" id="views" role="group" aria-label="观察视角">
+            <button type="button" data-view="orbit" aria-pressed="true">斜视</button>
+            <button type="button" data-view="front" aria-pressed="false">正视</button>
+            <button type="button" data-view="top" aria-pressed="false">俯视</button>
+          </div>
+        </header>
+
+        <div id="demoToolbar" class="demo-toolbar" hidden>
+          <div class="demo-instructions">
+            <strong id="demoStep"></strong>
+            <p id="demoNarration" role="status"></p>
+          </div>
+          <progress class="demo-progress" id="demoProgress" value="0" max="1" aria-label="演示进度"></progress>
+        </div>
+
+        <div class="observation">
+          <figure class="scene-panel">
+            <figcaption><span class="key-dot target-dot"></span><h3>目标异形体</h3><span class="scene-status" id="shapeDetails"></span></figcaption>
+            <canvas tabindex="0" id="target" aria-label="目标异形体。拖动或按方向键改变观察角度"></canvas>
+          </figure>
+          <figure class="scene-panel">
+            <figcaption><span class="key-dot apparatus-dot"></span><h3>拼装区</h3><span class="scene-status" id="assemblyMode"></span></figcaption>
+            <canvas tabindex="0" id="assembly" aria-label="五层拼装区。拖动或按方向键改变观察角度"></canvas>
+          </figure>
+        </div>
+
+        <div class="assembly-controls">
+          <div class="tray-head">
+            <h3>从上到下摆放 <span id="filledCount"></span></h3>
+            <button class="quiet scope-button" id="scopeButton" type="button" aria-pressed="false">仅看选中层</button>
+          </div>
+          <div id="tray" class="tray" role="group" aria-label="五层盘位"></div>
+          <div class="rotate-row">
+            <div class="rotate-controls" role="group" aria-label="调整选中层角度">
+              <button class="quiet angle-nudge" id="turnLeft" type="button" aria-label="逆时针旋转 15 度" title="逆时针 15°">↶</button>
+              <label class="sr-only" for="angle">顺时针旋转角度</label>
+              <select id="angle"></select>
+              <button class="quiet angle-nudge" id="turnRight" type="button" aria-label="顺时针旋转 15 度" title="顺时针 15°">↷</button>
+            </div>
+            <button class="quiet" id="returnDisk" type="button">放回圆盘</button>
+            <a href="#library" class="quiet jump-link">去选盘 ↓</a>
+          </div>
+          <p id="feedback" class="feedback" role="status"></p>
+          <div class="answer-actions">
+            <button id="submitButton" class="primary" type="button">连线核验 <span aria-hidden="true">→</span></button>
+            <button id="demoPlay" class="quiet" type="button">演示答案</button>
+            <button id="resetButton" class="quiet" type="button">重做本题</button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="library" id="library" aria-labelledby="libraryTitle">
+        <header class="library-head">
+          <div>
+            <h2 id="libraryTitle">候选圆盘 <span class="pool-count">50 片</span></h2>
+            <p>点选一片，放入指定层。</p>
+          </div>
+          <div class="pick-control">
+            <label for="pickLayer">取盘层</label>
+            <select id="pickLayer"></select>
+          </div>
+        </header>
+        <div id="discGrid" class="disc-grid" role="group" aria-label="50 片候选圆盘"></div>
+        <footer class="library-footer">
+          <span><i class="key-dot apparatus-dot"></i>已取出的圆盘带层标</span>
+          <a href="#workbench" class="quiet jump-link">回到拼装 ↑</a>
+        </footer>
+      </aside>
+    </main>
+  </div>
+
+  <dialog id="rules">
+    <div class="dialog-top"><h2>玩法说明</h2><button type="button" class="quiet" id="closeRules">关闭</button></div>
+    <ol>
+      <li>选择一道异形体题，转动视角观察目标，也可以俯视某一层。</li>
+      <li>在拼装区选定一层，从 50 片候选中放入一片圆盘。圆盘上只有点，盘号在卡片下方。可以换盘或放回。</li>
+      <li>依次放满五层，调整各盘角度。角度以从上方观察为准，每格 15°。</li>
+      <li>点击「连线核验」。五层所有点与目标顶点完全重合才算正确。每题都可播放「演示答案」。</li>
+    </ol>
+    <form method="dialog"><button class="primary" type="submit">返回</button></form>
+  </dialog>
+</body>
+</html>
