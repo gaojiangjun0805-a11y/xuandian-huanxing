@@ -26,8 +26,10 @@ class RotationScene {
     const narrow = width < 235;
     const top = camera.mode === 'top';
     const focusY = scope === null ? 0 : puzzle.layers[scope].y;
+    const verticalSpan = puzzle.layers[0].y - puzzle.layers.at(-1).y;
+    const renderedHeight = scope === null ? verticalSpan * Math.cos(camera.el) + 2.1 * Math.sin(camera.el) + 0.31 : 2.29;
     const scale = Math.min(width * (narrow ? 0.345 : 0.379),
-      (height - (narrow ? 54 : 71)) / (scope === null ? 2.99 : 2.29));
+      (height - (narrow ? 54 : 71)) / renderedHeight);
     const originX = width / 2 + (narrow ? 4 : 9);
     const originY = height / 2 + (top ? 14 : 13);
     const sinAz = Math.sin(camera.az);
@@ -105,7 +107,7 @@ class RotationScene {
         ctx.restore();
         for (const point of discs[placement.discId - 1].points) {
           loosePoints.push({
-            point: at(RotationGeometry.radii[point.ring], point.tick + placement.shift, y),
+            point: at(point.radius, point.tick + placement.shift, y),
             active, opacity: arrivals[index],
           });
         }
@@ -137,18 +139,47 @@ class RotationScene {
       const selected = (index) => scope === null || vertexLayers[index] === scope;
       const correctColor = target || preview.status === 'correct';
       const bright = correctColor ? '#9cf9e9' : '#ffbd8e';
-      const dim = correctColor ? '#76c6bd9b' : '#d7a279ac';
+      const dim = correctColor ? '#76c6bd70' : '#d7a279ac';
+      const frontEdges = new Set();
+      const frontVertices = new Set();
+      if (scope === null && correctColor) {
+        const faces = puzzle.faces.map(indices => {
+          const outline = indices.map(index => positions[index]);
+          const signedArea = outline.reduce((total, point, index) => {
+            const next = outline[(index + 1) % outline.length];
+            return total + point.x * next.y - next.x * point.y;
+          }, 0);
+          const depth = outline.reduce((total, point) => total + point.depth, 0) / outline.length;
+          return { indices, outline, signedArea, depth };
+        }).filter(face => face.signedArea < -0.1).sort((a, b) => a.depth - b.depth);
+        for (const { indices, outline, depth } of faces) {
+          ctx.beginPath();
+          ctx.moveTo(outline[0].x, outline[0].y);
+          for (const point of outline.slice(1)) ctx.lineTo(point.x, point.y);
+          ctx.closePath();
+          ctx.fillStyle = depth > 0.3 ? '#3eafa43e' : '#45869634';
+          ctx.fill();
+          for (const [index, a] of indices.entries()) {
+            const b = indices[(index + 1) % indices.length];
+            frontVertices.add(a);
+            frontEdges.add([Math.min(a, b), Math.max(a, b)].join(','));
+          }
+        }
+      }
       const edges = puzzle.edges.map(([a, b]) => ({ a, b, depth: (positions[a].depth + positions[b].depth) / 2 }));
       edges.sort((a, b) => a.depth - b.depth);
       for (const { a, b, depth } of edges) {
         if (!selected(a) || !selected(b)) continue;
-        const rear = depth < 0 && !top;
+        const rear = !top && (frontEdges.size ? !frontEdges.has(`${a},${b}`) : depth < 0);
         if (rear) ctx.setLineDash([3, 3]);
-        line(positions[a], positions[b], rear ? dim : bright, rear ? 1 : 1.8);
+        line(positions[a], positions[b], rear ? dim : bright, rear ? 0.8 : 1.75);
         ctx.setLineDash([]);
       }
       for (const [index, point] of positions.entries()) {
-        if (selected(index)) dot(point, narrow ? 3 : 3.8, bright, correctColor ? '#d7fff8' : '#ffe3c8');
+        if (!selected(index)) continue;
+        const rear = frontVertices.size > 0 && !frontVertices.has(index);
+        dot(point, rear ? 2.6 : narrow ? 3 : 3.8, rear ? dim : bright,
+          rear ? null : correctColor ? '#d7fff8' : '#ffe3c8');
       }
     } else if (!target) {
       loosePoints.sort((a, b) => a.point.depth - b.point.depth);

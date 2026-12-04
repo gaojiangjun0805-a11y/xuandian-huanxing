@@ -2,7 +2,7 @@
   const geo = RotationGeometry;
   const { discs, questions } = geo.buildSet();
   const ui = Object.fromEntries([
-    'questions', 'views', 'roundState', 'roundCode', 'roundDetails', 'shapeDetails', 'assemblyMode',
+    'questions', 'views', 'roundState', 'roundCode', 'roundDetails', 'shapeName', 'shapeDetails', 'assemblyMode',
     'timer', 'nextButton', 'scopeButton', 'tray', 'filledCount', 'angle', 'turnLeft', 'turnRight',
     'returnDisk', 'feedback', 'submitButton', 'demoPlay', 'resetButton', 'discGrid', 'pickLayer',
     'demoToolbar', 'demoStep', 'demoNarration', 'demoProgress', 'rulesButton', 'rules', 'closeRules',
@@ -70,7 +70,7 @@
     face.setAttribute('aria-hidden', 'true');
     for (const point of points) {
       const dot = document.createElement('i');
-      const [x, , z] = geo.position(point.ring, point.tick, 0);
+      const [x, , z] = geo.position(point.radius, point.tick, 0);
       dot.style.left = `${50 + 46 * x}%`;
       dot.style.top = `${50 + 46 * z}%`;
       face.append(dot);
@@ -203,6 +203,7 @@
     ui.roundState.textContent = '挑战中';
     ui.roundCode.textContent = `Q-${discName(question + 1)}`;
     ui.roundDetails.textContent = `${puzzle.layers.length} 层 · ${puzzle.vertices.length} 个顶点`;
+    ui.shapeName.textContent = `${puzzle.id} · ${puzzle.name}`;
     ui.shapeDetails.textContent = `${puzzle.vertices.length} 个顶点`;
     ui.assemblyMode.textContent = '待取盘';
     ui.nextButton.disabled = question === questions.length - 1;
@@ -303,7 +304,7 @@
   function revealDemoStep(step) {
     if (step.layer !== undefined) selectedLayer = step.layer;
     if (step.type === 'observe') {
-      ui.demoStep.textContent = '观察目标异形体';
+      ui.demoStep.textContent = `观察 ${puzzle.id} · ${puzzle.name}`;
       ui.demoNarration.textContent = '从上到下，找出五片点数、半径和夹角都吻合的圆盘。';
     } else if (step.type === 'pick') {
       ui.demoStep.textContent = `取盘 ${step.layer + 1} / 5`;
@@ -322,7 +323,7 @@
       if (step.layer === 1) showWhole();
     } else {
       ui.demoStep.textContent = '连线核验';
-      ui.demoNarration.textContent = '依照目标的边连接全部点，两侧异形体完全重合。';
+      ui.demoNarration.textContent = '依照目标的边连接全部点，两侧多面体完全重合。';
       ui.assemblyMode.textContent = '完全重合';
       preview = geo.evaluate(puzzle, discs, placements);
       setFeedback('五片圆盘取盘、旋转和连线演示完成。', 'success');

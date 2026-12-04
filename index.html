@@ -7,6 +7,7 @@
   <title>旋点幻形 · 五片拼形</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
+  <script defer src="johnson-models.js"></script>
   <script defer src="geometry.js"></script>
   <script defer src="scene.js"></script>
   <script defer src="app.js"></script>
@@ -44,7 +45,7 @@
         <header class="bench-head">
           <div>
             <h2 id="workbenchTitle">观察与拼装</h2>
-            <p>拖动画面 · 两侧视角同步</p>
+            <p id="shapeName">詹森多面体</p>
           </div>
           <div class="segments" id="views" role="group" aria-label="观察视角">
             <button type="button" data-view="orbit" aria-pressed="true">斜视</button>
@@ -63,8 +64,8 @@
 
         <div class="observation">
           <figure class="scene-panel">
-            <figcaption><span class="key-dot target-dot"></span><h3>目标异形体</h3><span class="scene-status" id="shapeDetails"></span></figcaption>
-            <canvas tabindex="0" id="target" aria-label="目标异形体。拖动或按方向键改变观察角度"></canvas>
+            <figcaption><span class="key-dot target-dot"></span><h3>目标多面体</h3><span class="scene-status" id="shapeDetails"></span></figcaption>
+            <canvas tabindex="0" id="target" aria-label="目标多面体。拖动或按方向键改变观察角度"></canvas>
           </figure>
           <figure class="scene-panel">
             <figcaption><span class="key-dot apparatus-dot"></span><h3>拼装区</h3><span class="scene-status" id="assemblyMode"></span></figcaption>
@@ -120,7 +121,7 @@
   <dialog id="rules">
     <div class="dialog-top"><h2>玩法说明</h2><button type="button" class="quiet" id="closeRules">关闭</button></div>
     <ol>
-      <li>选择一道异形体题，转动视角观察目标，也可以俯视某一层。</li>
+      <li>选择一个詹森多面体，拖动画面观察，也可以俯视某一层。两侧视角同步。</li>
       <li>在拼装区选定一层，从 50 片候选中放入一片圆盘。圆盘上只有点，盘号在卡片下方。可以换盘或放回。</li>
       <li>依次放满五层，调整各盘角度。角度以从上方观察为准，每格 15°。</li>
       <li>点击「连线核验」。五层所有点与目标顶点完全重合才算正确。每题都可播放「演示答案」。</li>
