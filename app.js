@@ -273,11 +273,6 @@
       finished = performance.now();
       updateTime();
     }
-    if (reducedMotion.matches) {
-      showWhole();
-      finishConnection();
-      return;
-    }
     connecting = true;
     connectionProgress = 0;
     ui.roundState.textContent = '核验中';
@@ -326,7 +321,7 @@
       { type: 'observe', duration: 1000 },
       ...puzzle.solution.map((solution, layer) => makeStep(solution, layer, 'pick')),
       ...puzzle.solution.map((solution, layer) => makeStep(solution, layer, 'rotate')),
-      { type: 'connect', duration: (reducedMotion.matches ? 0 : connectionDuration()) + 800 },
+      { type: 'connect', duration: connectionDuration() + 800 },
     ];
     let duration = 0;
     for (const step of steps) {
@@ -368,7 +363,7 @@
       ui.demoStep.textContent = '逐段连线';
       ui.demoNarration.textContent = '每次几条边，从一个顶点逐渐伸向另一个顶点。';
       ui.assemblyMode.textContent = '逐段连线';
-      connectionProgress = reducedMotion.matches ? 1 : 0;
+      connectionProgress = 0;
       preview = geo.evaluate(puzzle, discs, placements);
       showWhole();
     }
@@ -393,7 +388,7 @@
     }
     if (stageChanged) revealDemoStep(step);
     if (step.type === 'connect') {
-      connectionProgress = reducedMotion.matches ? 1 : clamp((demo.elapsed - step.start) / connectionDuration());
+      connectionProgress = clamp((demo.elapsed - step.start) / connectionDuration());
     }
     const pickedCount = placements.filter(Boolean).length;
     if (stageChanged || pickedCount !== demo.pickedCount) {
